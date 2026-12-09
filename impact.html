@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Impact Dashboard — Haat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:opsz,wght@9..144,400;9..144,600;9..144,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="navPlaceholder"></div>
+
+<div class="page-wrap">
+  <div class="page-header">
+    <h1>Impact dashboard</h1>
+    <p>What the Haat community has built together so far.</p>
+  </div>
+
+  <div class="impact-grid" id="impactGrid"></div>
+
+  <div class="card-panel" style="margin-top:24px;">
+    <label style="margin:0 0 4px;">Most-taught skills</label>
+    <div id="skillBars"></div>
+  </div>
+</div>
+
+<div id="footerPlaceholder"></div>
+
+<script type="module">
+  import { requireLogin, renderNav, renderFooter, getImpactStats, escapeHtml } from './common.js';
+
+  (async () => {
+    const me = await requireLogin();
+    if (!me) return;
+    await renderNav('impact', me);
+    renderFooter();
+
+    const stats = await getImpactStats();
+
+    document.getElementById('impactGrid').innerHTML = `
+      <div class="impact-stat"><div class="num">${stats.totalUsers}</div><div class="label">People on Haat</div></div>
+      <div class="impact-stat"><div class="num">${stats.exchangers}</div><div class="label">Exchangers</div></div>
+      <div class="impact-stat"><div class="num">${stats.verifiedPros}</div><div class="label">Verified professionals</div></div>
+      <div class="impact-stat"><div class="num">${stats.sessionsCompleted}</div><div class="label">Sessions completed</div></div>
+      <div class="impact-stat"><div class="num">${stats.lifetimeCredits}</div><div class="label">Skill credits earned</div></div>
+    `;
+
+    const maxCount = stats.topSkills.length ? stats.topSkills[0][1] : 1;
+    const bars = document.getElementById('skillBars');
+    if (stats.topSkills.length === 0) {
+      bars.innerHTML = '<p class="empty">No skills listed yet.</p>';
+    } else {
+      bars.innerHTML = stats.topSkills.map(([skill, count]) => `
+        <div class="skill-bar-row">
+          <span class="skill-bar-label">${escapeHtml(skill)}</span>
+          <div class="skill-bar-track"><div class="skill-bar-fill" style="width:${(count/maxCount)*100}%"></div></div>
+          <span class="skill-bar-count">${count}</span>
+        </div>
+      `).join('');
+    }
+  })();
+</script>
+</body>
+</html>

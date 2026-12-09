@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Create your profile — Haat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  .lang-check-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .lang-check { display: inline-flex; align-items: center; gap: 6px; background: var(--ink-soft); border: 1px solid var(--border); padding: 7px 12px; border-radius: 999px; font-size: 0.8rem; cursor: pointer; }
+  .lang-check input { width: auto; }
+</style>
+</head>
+<body>
+
+<div id="navPlaceholder"></div>
+
+<div class="page-wrap narrow">
+  <div class="page-header">
+    <h1 id="pageTitle">Create your profile</h1>
+    <p id="pageSubtitle">Tell Haat a bit about yourself.</p>
+  </div>
+
+  <div class="card-panel">
+
+    <label for="email">Email</label>
+    <input id="email" type="email" placeholder="you@example.com">
+
+    <label for="password">Password</label>
+    <input id="password" type="password" placeholder="At least 6 characters">
+
+    <label>Profile photo (optional)</label>
+    <div class="upload-box" id="photoBox">
+      <input type="file" id="photoInput" accept="image/*">
+      <div class="upload-icon">📷</div>
+      <div class="upload-text">Click or drag a photo here</div>
+    </div>
+    <div class="upload-preview" id="photoPreview" style="display:none;"></div>
+
+    <label for="name">Your name</label>
+    <input id="name" placeholder="e.g. Priya Sharma">
+
+    <label for="city">Your city / area</label>
+    <input id="city" placeholder="e.g. Indore">
+
+    <label for="dob">Date of birth</label>
+    <input id="dob" type="date">
+
+    <label for="bio">Short bio (optional)</label>
+    <textarea id="bio" placeholder="A line about yourself..."></textarea>
+
+    <label for="preferredLanguage">Preferred site language</label>
+    <select id="preferredLanguage">
+      <option value="English">English</option>
+      <option value="Hindi">हिन्दी (Hindi)</option>
+    </select>
+
+    <label>Language(s) you can teach in</label>
+    <div class="lang-check-grid" id="teachLangGrid"></div>
+
+    <label>Language(s) you'd like to learn in</label>
+    <div class="lang-check-grid" id="learnLangGrid"></div>
+
+    <div id="professionalFields" style="display:none;">
+      <label for="category">Your professional category</label>
+      <select id="category"></select>
+
+      <label for="offerPro">Skill(s) you can teach</label>
+      <input id="offerPro" placeholder="e.g. Python, Public Speaking">
+      <div class="tag-preview" id="offerProPreview"></div>
+
+      <label>Upload your degree / certificate (required for verification)</label>
+      <div class="upload-box" id="certBox">
+        <input type="file" id="certInput" accept="image/*,.pdf">
+        <div class="upload-icon">📄</div>
+        <div class="upload-text">Click to upload proof of expertise</div>
+      </div>
+      <div class="upload-preview" id="certPreview" style="display:none;"></div>
+      <p class="hint">Your profile stays <b>Pending Verification</b> and hidden from students until our team reviews this document.</p>
+    </div>
+
+    <div id="studentFields" style="display:none;">
+      <label for="college">College / school name</label>
+      <input id="college" placeholder="e.g. IIT Indore">
+
+      <label for="department">Department / course</label>
+      <input id="department" placeholder="e.g. Computer Science">
+
+      <label for="yearOfStudy">Year of study</label>
+      <select id="yearOfStudy">
+        <option value="1st Year">1st Year</option>
+        <option value="2nd Year">2nd Year</option>
+        <option value="3rd Year">3rd Year</option>
+        <option value="4th Year">4th Year</option>
+        <option value="Postgraduate">Postgraduate</option>
+      </select>
+    </div>
+
+    <div id="exchangerFields" style="display:none;">
+      <label for="offerEx">Skills you can teach (comma separated)</label>
+      <input id="offerEx" placeholder="e.g. Guitar, Excel, Cooking">
+      <div class="tag-preview" id="offerExPreview"></div>
+
+      <label for="wantEx">Skills you want to learn (comma separated)</label>
+      <input id="wantEx" placeholder="e.g. Photography, Hindi typing">
+      <div class="tag-preview" id="wantExPreview"></div>
+    </div>
+
+    <button class="btn-primary full-width" id="submitBtn" style="margin-top:24px;">Create my profile</button>
+    <p class="form-error" id="formMsg"></p>
+  </div>
+</div>
+
+<div id="footerPlaceholder"></div>
+
+<script type="module">
+  import {
+    renderNav, renderFooter, splitSkills, escapeHtml, CATEGORIES, LANGUAGES,
+    signUpWithEmail, createUserProfile, resizeImageFile
+  } from './common.js';
+
+  (async () => { await renderNav('login', null); renderFooter(); })();
+
+  const params = new URLSearchParams(window.location.search);
+  const role = params.get('role') === 'professional' ? 'professional'
+    : params.get('role') === 'student' ? 'student' : 'exchanger';
+
+  document.getElementById('pageTitle').textContent =
+    role === 'professional' ? 'Join as a Professional'
+    : role === 'student' ? 'Join as a Student' : 'Create your profile';
+  document.getElementById('pageSubtitle').textContent =
+    role === 'professional' ? 'Volunteer your expertise — verification keeps this trustworthy for students.'
+    : role === 'student' ? 'Tell Haat about your studies and the skills you want to trade.'
+    : 'Tell Haat what you can teach and what you want to learn.';
+
+  if (role === 'professional') document.getElementById('professionalFields').style.display = 'block';
+  else document.getElementById('exchangerFields').style.display = 'block'; // students share this block
+  document.getElementById('studentFields').style.display = role === 'student' ? 'block' : 'none';
+
+  const catSelect = document.getElementById('category');
+  catSelect.innerHTML = CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('');
+
+  function renderLangGrid(containerId) {
+    document.getElementById(containerId).innerHTML = LANGUAGES.map(l => `
+      <label class="lang-check">
+        <input type="checkbox" value="${l}"> ${l}
+      </label>`).join('');
+  }
+  renderLangGrid('teachLangGrid');
+  renderLangGrid('learnLangGrid');
+
+  function getChecked(containerId) {
+    return Array.from(document.querySelectorAll(`#${containerId} input:checked`)).map(i => i.value);
+  }
+
+  function wireTagPreview(inputId, previewId) {
+    const input = document.getElementById(inputId);
+    const preview = document.getElementById(previewId);
+    input.addEventListener('input', () => {
+      const skills = splitSkills(input.value);
+      preview.innerHTML = skills.map(s => `<span class="pill">${escapeHtml(s)}</span>`).join('');
+    });
+  }
+  wireTagPreview('offerEx', 'offerExPreview');
+  wireTagPreview('wantEx', 'wantExPreview');
+  wireTagPreview('offerPro', 'offerProPreview');
+
+  let photoData = null;
+  document.getElementById('photoInput').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      photoData = await resizeImageFile(file);
+      const preview = document.getElementById('photoPreview');
+      preview.style.display = 'flex';
+      preview.innerHTML = `<img src="${photoData}"> <span>${escapeHtml(file.name)}</span>`;
+    } catch (err) {
+      const msg = document.getElementById('formMsg');
+      msg.textContent = 'Could not process that photo — try a different file.';
+      msg.style.display = 'block';
+    }
+  });
+
+  let certData = null;
+  let certFileName = null;
+  document.getElementById('certInput')?.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    certFileName = file.name;
+    const preview = document.getElementById('certPreview');
+    preview.style.display = 'flex';
+
+    if (file.type.startsWith('image/')) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        certData = reader.result;
+        preview.innerHTML = `<img src="${certData}" style="border-radius:8px;"> <span>${escapeHtml(file.name)}</span>`;
+      };
+      reader.readAsDataURL(file);
+    } else {
+      certData = null;
+      preview.innerHTML = `📄 <span>${escapeHtml(file.name)}</span>`;
+    }
+  });
+
+  document.getElementById('submitBtn').addEventListener('click', async () => {
+    const email = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value;
+    const name = document.getElementById('name').value.trim();
+    const city = document.getElementById('city').value.trim();
+    const bio = document.getElementById('bio').value.trim();
+    const preferredLanguage = document.getElementById('preferredLanguage').value;
+    const msg = document.getElementById('formMsg');
+    msg.style.display = 'none';
+
+    function fail(text) { msg.textContent = text; msg.style.display = 'block'; }
+
+    if (!email || !password || password.length < 6) return fail('Please enter a valid email and a password of at least 6 characters.');
+    if (!name || !city) return fail('Please fill in your name and city.');
+
+    let profile = {
+      role, name, city, bio,
+      dob: document.getElementById('dob').value,
+      photo: photoData,
+      credits: 0,
+      lifetimeCredits: 0,
+      completedSessions: 0,
+      ratings: [],
+      badges: [],
+      blockedUsers: [],
+      streak: 0,
+      preferredLanguage,
+      teachLanguages: getChecked('teachLangGrid'),
+      learnLanguages: getChecked('learnLangGrid'),
+      availability: { date: '', slots: [] },
+      createdAt: Date.now()
+    };
+
+    if (role === 'professional') {
+      const offer = splitSkills(document.getElementById('offerPro').value);
+      if (offer.length === 0) return fail('Please add at least one skill you can teach.');
+      if (!certFileName) return fail('Please upload your degree or certificate to continue as a professional.');
+      profile.category = document.getElementById('category').value;
+      profile.offer = offer;
+      profile.want = [];
+      profile.verified = false;
+      profile.certFileName = certFileName;
+      profile.certData = certData;
+    } else {
+      const offer = splitSkills(document.getElementById('offerEx').value);
+      const want = splitSkills(document.getElementById('wantEx').value);
+      if (offer.length === 0 || want.length === 0) return fail('Please add at least one skill you teach and one you want to learn.');
+      profile.offer = offer;
+      profile.want = want;
+
+      if (role === 'student') {
+        const college = document.getElementById('college').value.trim();
+        const department = document.getElementById('department').value.trim();
+        if (!college || !department) return fail('Please fill in your college and department.');
+        profile.college = college;
+        profile.department = department;
+        profile.yearOfStudy = document.getElementById('yearOfStudy').value;
+      }
+    }
+
+    try {
+      const uid = await signUpWithEmail(email, password);
+      profile.email = email;
+      await createUserProfile(uid, profile);
+      window.location.href = 'profile.html';
+    } catch (e) {
+      fail('Could not create your account — that email may already be in use, or something went wrong. Try again.');
+    }
+  });
+</script>
+</body>
+</html>

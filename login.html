@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Login — Haat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:opsz,wght@9..144,400;9..144,600;9..144,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  .login-hero { position: relative; max-width: 780px; margin: 0 auto; padding: 60px 24px 20px; text-align: center; overflow: hidden; }
+  .login-blob { position: absolute; border-radius: 50%; filter: blur(70px); opacity: 0.3; z-index: 0; }
+  .lb1 { width: 260px; height: 260px; background: var(--teal); top: -60px; left: 10%; }
+  .lb2 { width: 220px; height: 220px; background: var(--clay); top: -30px; right: 5%; }
+  .login-hero h1 { position: relative; z-index: 1; font-size: clamp(1.8rem, 4vw, 2.4rem); }
+  .login-hero p { position: relative; z-index: 1; color: var(--text-dim); margin-top: 10px; }
+</style>
+</head>
+<body>
+
+<div id="navPlaceholder"></div>
+
+<section class="login-hero">
+  <div class="login-blob lb1" aria-hidden="true"></div>
+  <div class="login-blob lb2" aria-hidden="true"></div>
+  <h1>Who's joining today?</h1>
+  <p>New here? Pick a role to create a profile. Already joined? Log in below.</p>
+</section>
+
+<div class="page-wrap narrow">
+  <div class="role-grid">
+    <a href="signup.html?role=exchanger" class="role-card" id="exchangerCard">
+      <span class="role-icon">🔄</span>
+      <h3>I'm an Exchanger</h3>
+      <p>Trade a skill you know for one you want to learn.</p>
+    </a>
+    <a href="signup.html?role=professional" class="role-card" id="professionalCard">
+      <span class="role-icon">🎓</span>
+      <h3>I'm a Professional</h3>
+      <p>Volunteer your expertise for free, after verification.</p>
+    </a>
+    <a href="signup.html?role=student" class="role-card" id="studentCard">
+      <span class="role-icon">📚</span>
+      <h3>I'm a Student</h3>
+      <p>Learn and trade skills alongside your studies.</p>
+    </a>
+  </div>
+
+  <div class="card-panel" style="margin-top:30px;">
+    <h3 style="font-size:1.1rem;">Log in</h3>
+    <label for="loginEmail">Email</label>
+    <input id="loginEmail" type="email" placeholder="you@example.com">
+    <label for="loginPassword">Password</label>
+    <input id="loginPassword" type="password" placeholder="••••••••">
+    <button class="btn-primary full-width" id="loginBtn" style="margin-top:20px;">Log in</button>
+    <p class="form-error" id="loginError"></p>
+    <p class="auth-switch">No account yet? Pick a role above to create one.</p>
+  </div>
+</div>
+
+<div id="footerPlaceholder"></div>
+
+<script type="module">
+  import { renderNav, renderFooter, logInWithEmail, optionalUser } from './common.js';
+
+  (async () => {
+    const me = await optionalUser();
+    await renderNav('login', me);
+    renderFooter();
+    if (me) window.location.href = 'profile.html';
+  })();
+
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('role') === 'professional') {
+    document.getElementById('professionalCard').style.borderColor = 'var(--turmeric)';
+  }
+
+  document.getElementById('loginBtn').addEventListener('click', async () => {
+    const email = document.getElementById('loginEmail').value.trim();
+    const password = document.getElementById('loginPassword').value;
+    const errEl = document.getElementById('loginError');
+    errEl.style.display = 'none';
+
+    if (!email || !password) {
+      errEl.textContent = 'Please enter your email and password.';
+      errEl.style.display = 'block';
+      return;
+    }
+
+    try {
+      await logInWithEmail(email, password);
+      window.location.href = 'profile.html';
+    } catch (e) {
+      errEl.textContent = 'Could not log in — check your email and password and try again.';
+      errEl.style.display = 'block';
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Browse — Haat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="navPlaceholder"></div>
+
+<div class="page-wrap">
+  <div class="page-header">
+    <h1>Browse people & professionals</h1>
+    <p>Find someone by the skill you want to learn, or search for them by name.</p>
+  </div>
+
+  <div class="card-panel">
+    <div class="search-row">
+      <div>
+        <label for="nameSearch">Search by name</label>
+        <input id="nameSearch" placeholder="e.g. Priya, Rahul...">
+      </div>
+      <div>
+        <label for="skillSearch">Search by skill</label>
+        <input id="skillSearch" placeholder="e.g. guitar, python, cooking...">
+      </div>
+      <div>
+        <label for="categoryFilter">Category</label>
+        <div class="input-with-clear">
+          <input id="categoryFilter" list="categoryOptions" placeholder="Pick a category...">
+          <button type="button" class="input-clear-btn" data-clears="categoryFilter" title="Clear">✕</button>
+        </div>
+        <datalist id="categoryOptions">
+          <option value="Professionals only">
+          <option value="Students only">
+          <option value="Exchangers only">
+        </datalist>
+      </div>
+      <div>
+        <label for="cityFilter">City</label>
+        <input id="cityFilter" placeholder="Filter by city...">
+      </div>
+      <div>
+        <label for="availFilter">Available</label>
+        <div class="input-with-clear">
+          <input id="availFilter" list="availOptions" placeholder="Anyone">
+          <button type="button" class="input-clear-btn" data-clears="availFilter" title="Clear">✕</button>
+        </div>
+        <datalist id="availOptions">
+          <option value="Available today">
+        </datalist>
+      </div>
+    </div>
+  </div>
+
+  <div id="peopleList" class="card-list"></div>
+</div>
+
+<div id="footerPlaceholder"></div>
+
+<script type="module">
+  import {
+    requireLogin, renderNav, renderFooter, escapeHtml, avatarHtml, starsHtml,
+    getAllUsers, getChat, addChatMessage, markChatSeen, refreshNotifications, makeVideoLink, CATEGORIES,
+    isBlockedEitherWay, getTodayAvailability, AVAILABILITY_SLOTS,
+    submitReport, blockUser, unlockProfessionalSession, PRO_UNLOCK_COST
+  } from './common.js';
+
+  let me, allUsers;
+
+  (async () => {
+    me = await requireLogin();
+    if (!me) return;
+    await renderNav('browse', me);
+    renderFooter();
+
+    const categoryOptions = document.getElementById('categoryOptions');
+    categoryOptions.innerHTML += CATEGORIES.map(c => `<option value="${c}">`).join('');
+
+    ['nameSearch', 'skillSearch', 'categoryFilter', 'cityFilter', 'availFilter'].forEach(id => {
+      document.getElementById(id).addEventListener('input', renderList);
+    });
+
+    document.querySelectorAll('.input-clear-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const input = document.getElementById(btn.dataset.clears);
+        input.value = '';
+        renderList();
+      });
+    });
+
+    allUsers = await getAllUsers();
+    renderList();
+
+    const params = new URLSearchParams(window.location.search);
+    const openChatId = params.get('openChat');
+    if (openChatId) {
+      setTimeout(() => window.toggleChat(openChatId), 50); // wait for cards to render
+    }
+  })();
+
+  function renderList() {
+    const nameQ = document.getElementById('nameSearch').value.trim().toLowerCase();
+    const skillQ = document.getElementById('skillSearch').value.trim().toLowerCase();
+    const catQ = document.getElementById('categoryFilter').value.trim().toLowerCase();
+    const cityQ = document.getElementById('cityFilter').value.trim().toLowerCase();
+    const availQ = document.getElementById('availFilter').value.trim().toLowerCase();
+
+    let people = allUsers.filter(u => u.uid !== me.uid && !isBlockedEitherWay(me, u));
+    people = people.filter(u => u.role !== 'professional' || u.verified);
+
+    if (nameQ) people = people.filter(u => u.name.toLowerCase().includes(nameQ));
+    if (skillQ) people = people.filter(u => (u.offer || []).some(s => s.includes(skillQ)));
+
+    // Datalist inputs are free text, so match forgivingly (substring,
+    // case-insensitive) rather than requiring an exact hidden code.
+    if (catQ === 'professionals only') people = people.filter(u => u.role === 'professional');
+    else if (catQ === 'students only') people = people.filter(u => u.role === 'student');
+    else if (catQ === 'exchangers only') people = people.filter(u => u.role === 'exchanger');
+    else if (catQ) {
+      const matchedCategory = CATEGORIES.find(c => c.toLowerCase().includes(catQ));
+      if (matchedCategory) people = people.filter(u => u.role === 'professional' && u.category === matchedCategory);
+    }
+
+    if (cityQ) people = people.filter(u => u.city.toLowerCase().includes(cityQ));
+    if (availQ.includes('avail')) people = people.filter(u => getTodayAvailability(u).length > 0);
+
+    const container = document.getElementById('peopleList');
+    if (people.length === 0) {
+      container.innerHTML = '<p class="empty">No one matches that search yet. Try a different skill or clear the filters.</p>';
+      return;
+    }
+
+    container.innerHTML = people.map(p => renderPersonCard(p)).join('');
+    people.forEach(p => wireCardActions(p));
+  }
+
+  function renderPersonCard(p) {
+    const isPro = p.role === 'professional';
+    const badge = isPro ? '<span class="verified-badge">✓ Verified Pro</span>' : '';
+    const slots = getTodayAvailability(p);
+    const availBadge = slots.length > 0
+      ? `<span class="avail-badge">🟢 Free ${slots.map(id => AVAILABILITY_SLOTS.find(s => s.id === id)?.label.split(' · ')[0]).join(', ')}</span>`
+      : `<span class="avail-badge off">No availability set today</span>`;
+
+    const skillsHtml = isPro
+      ? `<span class="category-badge">${escapeHtml(p.category || 'Other')}</span> ${(p.offer||[]).map(s=>`<span class="pill">Teaches: ${escapeHtml(s)}</span>`).join('')}`
+      : `${(p.offer||[]).map(s=>`<span class="pill">Teaches: ${escapeHtml(s)}</span>`).join('')}${(p.want||[]).map(s=>`<span class="pill want">Wants: ${escapeHtml(s)}</span>`).join('')}`;
+
+    const langHtml = `${(p.teachLanguages||[]).map(l=>`<span class="pill lang">🗣 ${escapeHtml(l)}</span>`).join('')}`;
+
+    return `
+    <div class="person-card" id="card-${p.uid}">
+      <div class="person-row">
+        <div class="person-header">
+          ${avatarHtml(p)}
+          <div>
+            <h4>${escapeHtml(p.name)} <small>· ${escapeHtml(p.city)}</small></h4>
+            <div class="person-meta">${badge}${starsHtml(p)}</div>
+            <div class="person-meta" style="margin-top:6px;">${availBadge}</div>
+          </div>
+        </div>
+      </div>
+      <div style="margin-top:10px;">${skillsHtml}${langHtml}</div>
+      <div class="card-actions">
+        <button class="btn-secondary" onclick="window.toggleChat('${p.uid}')">💬 Message</button>
+        <button class="btn-primary" style="padding:9px 16px; font-size:0.8rem;" onclick="window.startCall('${p.uid}')">🎥 ${isPro ? `Unlock Session (${PRO_UNLOCK_COST} pts)` : 'Start Video Call'}</button>
+        <button class="btn-danger" onclick="window.reportPerson('${p.uid}')">🚩 Report</button>
+        <button class="btn-danger" onclick="window.blockPerson('${p.uid}')">🚫 Block</button>
+      </div>
+      <div class="chat-box" id="chat-${p.uid}">
+        <div class="chat-messages" id="chatMsgs-${p.uid}"></div>
+        <div class="chat-input-row">
+          <input type="text" id="chatInput-${p.uid}" placeholder="Type a message...">
+          <button class="btn-secondary" onclick="window.sendChat('${p.uid}')">Send</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function wireCardActions(p) {
+    document.getElementById(`chatInput-${p.uid}`).addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') window.sendChat(p.uid);
+    });
+  }
+
+  window.toggleChat = function (otherId) {
+    const box = document.getElementById(`chat-${otherId}`);
+    box.classList.toggle('open');
+    if (box.classList.contains('open')) {
+      renderChat(otherId);
+      markChatSeen(me.uid, otherId).then(() => refreshNotifications(me));
+    }
+  };
+
+  async function renderChat(otherId) {
+    const msgs = await getChat(me.uid, otherId);
+    const other = allUsers.find(u => u.uid === otherId);
+    const container = document.getElementById(`chatMsgs-${otherId}`);
+    if (msgs.length === 0) {
+      container.innerHTML = `<p class="chat-empty">Say hello to ${escapeHtml(other.name)} to arrange a time.</p>`;
+      return;
+    }
+    container.innerHTML = msgs.map(m =>
+      `<div class="chat-msg ${m.from === me.uid ? 'me' : 'them'}">${escapeHtml(m.text)}</div>`
+    ).join('');
+    container.scrollTop = container.scrollHeight;
+  }
+
+  window.sendChat = async function (otherId) {
+    const input = document.getElementById(`chatInput-${otherId}`);
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    await addChatMessage(me.uid, otherId, me.uid, text);
+    renderChat(otherId);
+  };
+
+  window.startCall = async function (otherId) {
+    const other = allUsers.find(u => u.uid === otherId);
+    if (other.role === 'professional') {
+      const result = await unlockProfessionalSession(me.uid);
+      if (!result.ok) {
+        alert(`You need ${result.needed} more credit(s) to unlock a professional session. Complete more exchanger sessions to earn credits.`);
+        return;
+      }
+      me.credits = result.balance;
+    }
+    const link = makeVideoLink(me.uid, otherId);
+    await addChatMessage(me.uid, otherId, me.uid, `📹 Video call started: ${link}`);
+    window.open(link, '_blank');
+    renderChat(otherId);
+  };
+
+  window.reportPerson = async function (otherId) {
+    const other = allUsers.find(u => u.uid === otherId);
+    const reason = prompt(`Report ${other.name} — briefly describe the issue:`);
+    if (reason === null) return;
+    await submitReport(me.uid, otherId, reason || 'No reason given');
+    alert('Thanks — our team will review this report.');
+  };
+
+  window.blockPerson = async function (otherId) {
+    const other = allUsers.find(u => u.uid === otherId);
+    if (!confirm(`Block ${other.name}? You won't see each other on Haat anymore.`)) return;
+    await blockUser(me.uid, otherId);
+    me.blockedUsers = [...(me.blockedUsers || []), otherId];
+    renderList();
+  };
+</script>
+</body>
+</html>

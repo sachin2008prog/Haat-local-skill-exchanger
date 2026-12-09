@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Verify Professionals — Haat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:opsz,wght@9..144,400;9..144,600;9..144,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="navPlaceholder"></div>
+
+<div class="page-wrap">
+  <div class="page-header">
+    <h1>Verify professionals</h1>
+    <p>Admin view — review the uploaded certificate before approving.</p>
+  </div>
+
+  <div id="adminList"></div>
+</div>
+
+<div id="footerPlaceholder"></div>
+
+<script type="module">
+  import { requireLogin, renderNav, renderFooter, escapeHtml, avatarHtml, isAdmin, getAllUsers, updateUserProfile, auth } from './common.js';
+
+  let allUsers;
+
+  (async () => {
+    const me = await requireLogin();
+    if (!me) return;
+
+    if (!isAdmin(auth.currentUser)) {
+      document.body.innerHTML = `<div class="page-wrap"><p class="empty">This page is only available to Haat admins.</p></div>`;
+      return;
+    }
+
+    await renderNav('admin', me);
+    renderFooter();
+    allUsers = await getAllUsers();
+    render();
+  })();
+
+  function render() {
+    const pending = allUsers.filter(u => u.role === 'professional' && !u.verified);
+    const container = document.getElementById('adminList');
+
+    if (pending.length === 0) {
+      container.innerHTML = '<p class="empty">Nothing waiting for review right now.</p>';
+      return;
+    }
+
+    container.innerHTML = pending.map(p => `
+      <div class="admin-card">
+        <div class="person-row">
+          <div class="person-header">
+            ${avatarHtml(p)}
+            <h4>${escapeHtml(p.name)} <small>· ${escapeHtml(p.city)}</small></h4>
+          </div>
+          <span class="category-badge">${escapeHtml(p.category || 'Other')}</span>
+        </div>
+        <p style="margin-top:10px; font-size:0.85rem;">Claims to teach: <b>${(p.offer||[]).map(escapeHtml).join(', ')}</b></p>
+        <div class="cert-line">
+          ${p.certData ? `<img src="${p.certData}" class="cert-thumb">` : '📄'}
+          <span>Uploaded: <b>${escapeHtml(p.certFileName || 'file')}</b></span>
+        </div>
+        <button class="btn-secondary" onclick="window.approve('${p.uid}')">✓ Approve &amp; Verify</button>
+      </div>
+    `).join('');
+  }
+
+  window.approve = async function (uid) {
+    await updateUserProfile(uid, { verified: true });
+    const u = allUsers.find(x => x.uid === uid);
+    if (u) u.verified = true;
+    render();
+  };
+</script>
+</body>
+</html>

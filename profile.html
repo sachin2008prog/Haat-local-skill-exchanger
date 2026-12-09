@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Profile — Haat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  .profile-top { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+  .profile-info h2 { font-size: 1.5rem; }
+  .profile-info .muted { color: var(--text-dim); font-size: 0.9rem; margin-top: 4px; }
+  .badge-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
+  .section-divider { border-top: 1px solid var(--border); margin: 24px 0; }
+</style>
+</head>
+<body>
+
+<div id="navPlaceholder"></div>
+
+<div class="page-wrap narrow">
+  <div class="page-header">
+    <h1 id="pageTitle">My Profile</h1>
+  </div>
+
+  <div class="card-panel" id="profileCard"></div>
+
+  <div class="card-panel" id="availabilityCard" style="margin-top:20px;"></div>
+
+  <div class="card-panel" id="qrCard" style="margin-top:20px;"></div>
+
+  <div class="card-panel" id="editCard" style="margin-top:20px; display:none;"></div>
+</div>
+
+<div id="footerPlaceholder"></div>
+
+<script type="module">
+  import {
+    requireLogin, renderNav, renderFooter, escapeHtml, avatarHtml, starsHtml,
+    computeBadges, AVAILABILITY_SLOTS, getTodayAvailability, setTodayAvailability,
+    todayStr, getUserProfile, updateUserProfile, splitSkills, LANGUAGES, CATEGORIES,
+    PRO_UNLOCK_COST, deleteMyProfile, logout, resizeImageFile
+  } from './common.js';
+  import QRCode from "https://cdn.jsdelivr.net/npm/qrcode@1.5.3/+esm";
+
+  (async () => {
+    const me = await requireLogin();
+    if (!me) return;
+    await renderNav('index', me);
+    renderFooter();
+
+    const params = new URLSearchParams(window.location.search);
+    const viewUid = params.get('view');
+
+    if (viewUid && viewUid !== me.uid) {
+      // Read-only view of someone else's profile (reached via their QR code).
+      const other = await getUserProfile(viewUid);
+      document.getElementById('pageTitle').textContent = other ? `${other.name}'s Profile` : 'Profile not found';
+      document.getElementById('availabilityCard').style.display = 'none';
+      document.getElementById('qrCard').style.display = 'none';
+      renderProfileCard(other, false);
+      return;
+    }
+
+    renderProfileCard(me, true);
+    renderAvailabilityCard(me);
+    renderQrCard(me);
+  })();
+
+  function renderProfileCard(user, isMe) {
+    const card = document.getElementById('profileCard');
+    if (!user) { card.innerHTML = '<p class="empty">This profile could not be found.</p>'; return; }
+
+    let statusBadge = '';
+    if (user.role === 'professional') {
+      statusBadge = user.verified
+        ? '<span class="verified-badge">✓ Verified Professional</span>'
+        : '<span class="pending-badge">Pending Verification</span>';
+    }
+
+    const skillsBlock = user.role === 'professional'
+      ? `<div style="margin-top:14px;">
+           <span class="category-badge">${escapeHtml(user.category || 'Other')}</span>
+           <div style="margin-top:8px;">${(user.offer || []).map(s => `<span class="pill">Teaches: ${escapeHtml(s)}</span>`).join('')}</div>
+         </div>`
+      : `<div style="margin-top:14px;">
+           ${(user.offer || []).map(s => `<span class="pill">Teaches: ${escapeHtml(s)}</span>`).join('')}
+           ${(user.want || []).map(s => `<span class="pill want">Wants: ${escapeHtml(s)}</span>`).join('')}
+         </div>`;
+
+    const langBlock = `
+      <div style="margin-top:10px;">
+        ${(user.teachLanguages || []).map(l => `<span class="pill lang">🗣 Teaches in ${escapeHtml(l)}</span>`).join('')}
+        ${(user.learnLanguages || []).map(l => `<span class="pill lang">📖 Learns in ${escapeHtml(l)}</span>`).join('')}
+      </div>`;
+
+    const badges = computeBadges(user);
+    const badgeHtml = badges.length
+      ? `<div class="badge-list">${badges.map(b => `<span class="badge-pill">${b.label}</span>`).join('')}</div>`
+      : `<p class="hint">No badges yet — complete a session to earn your first one.</p>`;
+
+    card.innerHTML = `
+      <div class="profile-top">
+        ${avatarHtml(user, 'lg')}
+        <div class="profile-info">
+          <h2>${escapeHtml(user.name)}</h2>
+          <div class="muted">${escapeHtml(user.city)}</div>
+          <div class="badge-row">
+            ${statusBadge}
+            ${isMe ? `<span class="credit-badge">⭐ ${user.credits || 0} credits · ${PRO_UNLOCK_COST} needed to unlock a pro session</span>` : ''}
+          </div>
+        </div>
+      </div>
+
+      ${user.bio ? `<p style="margin-top:16px; color:var(--text-dim);">${escapeHtml(user.bio)}</p>` : ''}
+
+      ${user.role === 'student' ? `
+        <div class="badge-row" style="margin-top:10px;">
+          ${user.college ? `<span class="category-badge">🎓 ${escapeHtml(user.college)}</span>` : ''}
+          ${user.department ? `<span class="category-badge">${escapeHtml(user.department)}</span>` : ''}
+          ${user.yearOfStudy ? `<span class="category-badge">${escapeHtml(user.yearOfStudy)}</span>` : ''}
+        </div>` : ''}
+      ${user.dob ? `<p class="hint" style="margin-top:8px;">🎂 Date of birth: ${escapeHtml(user.dob)}</p>` : ''}
+
+      ${skillsBlock}
+      ${langBlock}
+
+      <div class="section-divider"></div>
+      <div>
+        <label style="margin:0 0 8px;">Rating</label>
+        ${starsHtml(user)}
+      </div>
+
+      <div class="section-divider"></div>
+      <div>
+        <label style="margin:0 0 8px;">Badges &amp; streaks</label>
+        ${badgeHtml}
+      </div>
+
+      ${user.role === 'professional' && !user.verified ? `
+        <div class="section-divider"></div>
+        <p class="hint">📄 Certificate on file: <b>${escapeHtml(user.certFileName || 'uploaded')}</b> — waiting for admin review.</p>
+      ` : ''}
+
+      <div class="section-divider"></div>
+      <div style="display:flex; gap:12px; flex-wrap:wrap;">
+        <a href="browse.html" class="btn-secondary">Browse people</a>
+        <a href="matches.html" class="btn-ghost">Find matches</a>
+        ${isMe ? `<button class="btn-ghost" id="editProfileBtn">✏️ Edit Profile</button>` : ''}
+        ${isMe ? `<button class="btn-danger" id="deleteProfileBtn">🗑 Delete Profile</button>` : ''}
+        ${!isMe ? `<a href="browse.html" class="btn-ghost">Message ${escapeHtml(user.name.split(' ')[0])}</a>` : ''}
+      </div>
+    `;
+
+    if (isMe) {
+      document.getElementById('editProfileBtn').addEventListener('click', () => {
+        const editCard = document.getElementById('editCard');
+        const isOpen = editCard.style.display === 'block';
+        editCard.style.display = isOpen ? 'none' : 'block';
+        if (!isOpen) renderEditForm(user);
+      });
+
+      document.getElementById('deleteProfileBtn').addEventListener('click', () => handleDeleteProfile(user));
+    }
+  }
+
+  async function handleDeleteProfile(user) {
+    const typed = prompt(
+      `This permanently deletes your Haat profile, chats, sessions, and reports. This cannot be undone.\n\nType DELETE to confirm.`
+    );
+    if (typed !== 'DELETE') return;
+
+    const btn = document.getElementById('deleteProfileBtn');
+    btn.disabled = true;
+    btn.textContent = 'Deleting…';
+
+    try {
+      const result = await deleteMyProfile(user.uid);
+      if (result.authDeleted) {
+        alert('Your profile and all associated data have been deleted.');
+      } else {
+        alert('Your profile and data are deleted. For security, Firebase also needs a recent login to fully remove your sign-in account — you will be logged out now; if you log back in, delete once more to finish that last step.');
+      }
+      logout(); // signs out and redirects to index.html
+    } catch (e) {
+      alert('Something went wrong deleting your profile. Please try again.');
+      btn.disabled = false;
+      btn.textContent = '🗑 Delete Profile';
+    }
+  }
+
+  function renderEditForm(user) {
+    const card = document.getElementById('editCard');
+    const isPro = user.role === 'professional';
+
+    card.innerHTML = `
+      <label style="margin:0 0 8px;">Edit your profile</label>
+
+      <label for="editName">Name</label>
+      <input id="editName" value="${escapeHtml(user.name)}">
+
+      <label for="editCity">City / area</label>
+      <input id="editCity" value="${escapeHtml(user.city)}">
+
+      <label for="editBio">Bio</label>
+      <textarea id="editBio">${escapeHtml(user.bio || '')}</textarea>
+
+      <label for="editDob">Date of birth</label>
+      <input id="editDob" type="date" value="${user.dob || ''}">
+
+      <label>Profile photo</label>
+      <div class="upload-box" id="editPhotoBox">
+        <input type="file" id="editPhotoInput" accept="image/*">
+        <div class="upload-icon">📷</div>
+        <div class="upload-text">Click to change your photo</div>
+      </div>
+      <div class="upload-preview" id="editPhotoPreview" style="${user.photo ? '' : 'display:none;'}">
+        ${user.photo ? `<img src="${user.photo}">` : ''}
+      </div>
+
+      ${isPro ? `
+        <label for="editCategory">Professional category</label>
+        <select id="editCategory">
+          ${CATEGORIES.map(c => `<option value="${c}" ${c === user.category ? 'selected' : ''}>${c}</option>`).join('')}
+        </select>
+        <label for="editOffer">Skill(s) you teach (comma separated)</label>
+        <input id="editOffer" value="${(user.offer || []).join(', ')}">
+      ` : `
+        <label for="editOffer">Skills you teach (comma separated)</label>
+        <input id="editOffer" value="${(user.offer || []).join(', ')}">
+        <label for="editWant">Skills you want to learn (comma separated)</label>
+        <input id="editWant" value="${(user.want || []).join(', ')}">
+      `}
+
+      <label>Language(s) you can teach in</label>
+      <div class="lang-check-grid" id="editTeachLangs" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
+        ${LANGUAGES.map(l => `
+          <label class="lang-check" style="display:inline-flex; align-items:center; gap:6px; background:var(--ink-soft); border:1px solid var(--border); padding:7px 12px; border-radius:999px; font-size:0.8rem; cursor:pointer;">
+            <input type="checkbox" value="${l}" ${(user.teachLanguages || []).includes(l) ? 'checked' : ''}> ${l}
+          </label>`).join('')}
+      </div>
+
+      <label>Language(s) you'd like to learn in</label>
+      <div id="editLearnLangs" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
+        ${LANGUAGES.map(l => `
+          <label class="lang-check" style="display:inline-flex; align-items:center; gap:6px; background:var(--ink-soft); border:1px solid var(--border); padding:7px 12px; border-radius:999px; font-size:0.8rem; cursor:pointer;">
+            <input type="checkbox" value="${l}" ${(user.learnLanguages || []).includes(l) ? 'checked' : ''}> ${l}
+          </label>`).join('')}
+      </div>
+
+      <div style="display:flex; gap:12px; margin-top:20px;">
+        <button class="btn-primary" id="saveEditBtn">Save changes</button>
+        <button class="btn-ghost" id="cancelEditBtn">Cancel</button>
+      </div>
+      <p class="form-error" id="editError"></p>
+    `;
+
+    let newPhoto = user.photo || null;
+    document.getElementById('editPhotoInput').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        newPhoto = await resizeImageFile(file);
+        const preview = document.getElementById('editPhotoPreview');
+        preview.style.display = 'flex';
+        preview.innerHTML = `<img src="${newPhoto}">`;
+      } catch (err) {
+        document.getElementById('editError').textContent = 'Could not process that photo — try a different file.';
+        document.getElementById('editError').style.display = 'block';
+      }
+    });
+
+    document.getElementById('cancelEditBtn').addEventListener('click', () => {
+      card.style.display = 'none';
+    });
+
+    document.getElementById('saveEditBtn').addEventListener('click', async () => {
+      const errEl = document.getElementById('editError');
+      errEl.style.display = 'none';
+
+      const name = document.getElementById('editName').value.trim();
+      const city = document.getElementById('editCity').value.trim();
+      if (!name || !city) {
+        errEl.textContent = 'Name and city cannot be empty.';
+        errEl.style.display = 'block';
+        return;
+      }
+
+      const changes = {
+        name, city,
+        bio: document.getElementById('editBio').value.trim(),
+        dob: document.getElementById('editDob').value,
+        photo: newPhoto,
+        offer: splitSkills(document.getElementById('editOffer').value),
+        teachLanguages: Array.from(document.querySelectorAll('#editTeachLangs input:checked')).map(i => i.value),
+        learnLanguages: Array.from(document.querySelectorAll('#editLearnLangs input:checked')).map(i => i.value),
+      };
+      if (isPro) {
+        changes.category = document.getElementById('editCategory').value;
+      } else {
+        changes.want = splitSkills(document.getElementById('editWant').value);
+      }
+
+      const saveBtn = document.getElementById('saveEditBtn');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving…';
+
+      try {
+        await updateUserProfile(user.uid, changes);
+        window.location.reload();
+      } catch (err) {
+        // Previously this failed silently — the page just looked unchanged
+        // with no explanation. Now the real reason is shown.
+        errEl.textContent = `Save failed: ${err.message || 'please try again.'}`;
+        errEl.style.display = 'block';
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Save changes';
+      }
+    });
+  }
+
+  function renderAvailabilityCard(me) {
+    const card = document.getElementById('availabilityCard');
+    const current = new Set(getTodayAvailability(me));
+    const isStale = !me.availability || me.availability.date !== todayStr();
+
+    card.innerHTML = `
+      <label style="margin:0 0 8px;">Today's availability</label>
+      <p class="hint">Resets automatically every morning — set today's slots so people know when to catch you.</p>
+      ${isStale ? `<p class="availability-note">You haven't set today's availability yet.</p>` : ''}
+      <div class="availability-grid" id="slotGrid">
+        ${AVAILABILITY_SLOTS.map(s => `
+          <button type="button" class="slot-chip ${current.has(s.id) ? 'active' : ''}" data-slot="${s.id}">${s.label}</button>
+        `).join('')}
+      </div>
+      <button class="btn-primary" id="saveAvailBtn" style="margin-top:16px;">Save today's availability</button>
+      <span class="hint" id="streakNote" style="margin-left:10px;">🔥 Current streak: ${me.streak || 0} day(s)</span>
+    `;
+
+    const selected = new Set(current);
+    card.querySelectorAll('.slot-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const slot = btn.dataset.slot;
+        if (selected.has(slot)) { selected.delete(slot); btn.classList.remove('active'); }
+        else { selected.add(slot); btn.classList.add('active'); }
+      });
+    });
+
+    document.getElementById('saveAvailBtn').addEventListener('click', async () => {
+      const streak = await setTodayAvailability(me.uid, Array.from(selected));
+      document.getElementById('streakNote').textContent = `🔥 Current streak: ${streak} day(s)`;
+      document.querySelector('.availability-note')?.remove();
+    });
+  }
+
+  function renderQrCard(me) {
+    const card = document.getElementById('qrCard');
+    card.innerHTML = `
+      <label style="margin:0 0 8px;">Your QR profile</label>
+      <p class="hint">Show this at a skill fair or campus event — anyone can scan it to open your public profile.</p>
+      <div class="qr-box">
+        <canvas id="qrCanvas"></canvas>
+      </div>
+    `;
+    const profileUrl = `${window.location.origin}${window.location.pathname}?view=${me.uid}`;
+    QRCode.toCanvas(document.getElementById('qrCanvas'), profileUrl, { width: 200 }, (err) => {
+      if (err) console.error('QR render failed:', err);
+    });
+  }
+</script>
+</body>
+</html>

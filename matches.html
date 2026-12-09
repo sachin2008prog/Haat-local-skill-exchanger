@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Matches — Haat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  .rate-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+
+<div id="navPlaceholder"></div>
+
+<div class="page-wrap">
+  <div class="page-header">
+    <h1>Your matches</h1>
+    <p>Direct swaps, chain swaps, and verified professionals who teach what you want.</p>
+  </div>
+
+  <div id="matchResults" class="card-list"></div>
+</div>
+
+<div id="footerPlaceholder"></div>
+
+<script type="module">
+  import {
+    requireLogin, renderNav, renderFooter, escapeHtml, avatarHtml, starsHtml,
+    getAllUsers, makeVideoLink, addChatMessage,
+    computeSkillMatches, computeChainMatches, computeProMatches,
+    getSession, confirmSession, unlockProfessionalSession, PRO_UNLOCK_COST,
+    updateUserProfile, getUserProfile
+  } from './common.js';
+
+  let me, allUsers;
+
+  (async () => {
+    me = await requireLogin();
+    if (!me) return;
+    await renderNav('matches', me);
+    renderFooter();
+    allUsers = await getAllUsers();
+    await findMatches();
+  })();
+
+  async function findMatches() {
+    const results = document.getElementById('matchResults');
+    let html = '';
+    let cardIndex = 0;
+
+    if (me.role !== 'professional') {
+      const { perfect, partial } = computeSkillMatches(me, allUsers);
+
+      for (const { user: p, theyGiveMe, iGiveThem } of perfect) {
+        html += await matchCard(p, '✓ Perfect Match', 'match-direct',
+          `They teach you: <b>${theyGiveMe.join(', ')}</b> &harr; You teach them: <b>${iGiveThem.join(', ')}</b>`,
+          cardIndex++, false, true);
+      }
+
+      for (const { user: p, theyGiveMe, iGiveThem } of partial) {
+        const body = theyGiveMe.length > 0
+          ? `They teach <b>${theyGiveMe.join(', ')}</b>, which you want to learn — but you don't yet teach anything they're looking for.`
+          : `You teach <b>${iGiveThem.join(', ')}</b>, which they want to learn — but they don't yet teach anything you're looking for.`;
+        html += await matchCard(p, '◐ Partial Match', 'match-partial', body, cardIndex++, false, true);
+      }
+
+      const chains = computeChainMatches(me, allUsers);
+      chains.forEach(({ b, c, bTeachesMe, cTeachesB, meTeachesC }) => {
+        html += `
+        <div class="person-card">
+          <div class="person-row">
+            <h4>3-way circle with ${escapeHtml(b.name)} &amp; ${escapeHtml(c.name)}</h4>
+            <span class="match-badge match-chain">Chain swap</span>
+          </div>
+          <div class="chain-flow">
+            You teach <b>${meTeachesC}</b> &rarr; ${escapeHtml(c.name)} teaches <b>${cTeachesB}</b> &rarr;
+            ${escapeHtml(b.name)} teaches <b>${bTeachesMe}</b> &rarr; back to you.
+          </div>
+          <small class="note">No one pays money — the favour just travels in a circle.</small>
+          <div class="card-actions">
+            <button class="btn-primary" style="padding:9px 16px; font-size:0.8rem;" onclick="window.startCall('${b.uid}')">🎥 Start Group Video Call</button>
+          </div>
+        </div>`;
+      });
+
+      const pros = computeProMatches(me, allUsers);
+      for (const p of pros) {
+        const relevant = p.offer.filter(s => (me.want || []).includes(s));
+        html += await matchCard(p, 'Verified Pro', 'match-pro',
+          `Can teach you: <b>${relevant.join(', ')}</b> — unlock with ${PRO_UNLOCK_COST} credits.`,
+          cardIndex++, true, false);
+      }
+    }
+
+    if (!html) {
+      html = '<p class="empty">No matches yet. Add more skills to your profile, or check back once more people join.</p>';
+    }
+
+    results.innerHTML = html;
+
+    document.querySelectorAll('.star-input').forEach(el => {
+      el.querySelectorAll('.star').forEach((star, idx) => {
+        star.addEventListener('click', () => submitRating(el.dataset.userid, idx + 1, el));
+      });
+    });
+  }
+
+  async function matchCard(p, badgeLabel, badgeClass, bodyHtml, idx, isPro, allowConfirm) {
+    const session = await getSession(me.uid, p.uid);
+    const iConfirmed = session.confirmedBy.includes(me.uid);
+    const isDone = session.status === 'completed';
+
+    const sessionControls = allowConfirm ? `
+      <div class="session-row">
+        ${isDone
+          ? `<span class="session-status done">✓ Session confirmed by both sides — credits awarded</span>`
+          : `<button class="btn-secondary" onclick="window.confirmDone('${p.uid}')" ${iConfirmed ? 'disabled' : ''}>
+               ${iConfirmed ? '✓ Waiting for them to confirm' : '✓ Mark session as done'}
+             </button>`
+        }
+      </div>` : '';
+
+    const rateRow = isDone || isPro ? `
+      <div class="rate-row">
+        <span class="hint" style="margin:0;">Rate ${isPro ? 'this session' : 'after your session'}:</span>
+        <span class="star-rating star-input" data-userid="${p.uid}">
+          ${[1,2,3,4,5].map(() => '<span class="star">&#9733;</span>').join('')}
+        </span>
+      </div>` : `<p class="hint">Rating unlocks once both sides confirm the session is done.</p>`;
+
+    return `
+    <div class="person-card" style="animation-delay:${idx*60}ms">
+      <div class="person-row">
+        <div class="person-header">
+          ${avatarHtml(p)}
+          <div>
+            <h4>${escapeHtml(p.name)} <small>· ${escapeHtml(p.city)}</small></h4>
+            ${starsHtml(p)}
+          </div>
+        </div>
+        <span class="match-badge ${badgeClass}">${badgeLabel}</span>
+      </div>
+      <p style="margin-top:10px; color:var(--text-dim); font-size:0.9rem;">${bodyHtml}</p>
+      <div class="card-actions">
+        <button class="btn-primary" style="padding:9px 16px; font-size:0.8rem;" onclick="window.startCall('${p.uid}')">🎥 ${isPro ? `Unlock Session (${PRO_UNLOCK_COST} pts)` : 'Start Video Call'}</button>
+      </div>
+      ${sessionControls}
+      ${rateRow}
+    </div>`;
+  }
+
+  window.startCall = async function (otherId) {
+    const other = allUsers.find(u => u.uid === otherId);
+    if (other && other.role === 'professional') {
+      const result = await unlockProfessionalSession(me.uid);
+      if (!result.ok) {
+        alert(`You need ${result.needed} more credit(s) to unlock a professional session.`);
+        return;
+      }
+      me.credits = result.balance;
+    }
+    const link = makeVideoLink(me.uid, otherId);
+    await addChatMessage(me.uid, otherId, me.uid, `📹 Video call started: ${link}`);
+    window.open(link, '_blank');
+  };
+
+  window.confirmDone = async function (otherId) {
+    await confirmSession(me.uid, otherId);
+    await findMatches();
+  };
+
+  async function submitRating(userId, score, el) {
+    const user = await getUserProfile(userId);
+    if (!user) return;
+    const ratings = user.ratings || [];
+    ratings.push({ score, from: me.uid });
+    await updateUserProfile(userId, { ratings });
+
+    el.querySelectorAll('.star').forEach((s, i) => s.classList.toggle('filled', i < score));
+    el.insertAdjacentHTML('afterend', '<span class="hint" style="margin-left:6px;">Thanks for rating!</span>');
+    el.style.pointerEvents = 'none';
+  }
+</script>
+</body>
+</html>
